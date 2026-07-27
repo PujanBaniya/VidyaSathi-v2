@@ -216,3 +216,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# VidyaSathi local data
+backend/chroma_db/
+chroma_db/
+
+# Academic documents
+backend/data/documents/
+
+# Environment variables
+.env
+.env.*
