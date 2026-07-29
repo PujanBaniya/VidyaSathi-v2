@@ -5,19 +5,15 @@ from backend.app.agent.nodes import (
     retrieve_and_rerank_node,
     check_evidence_node,
     retry_node,
+    generate_answer_node,
+    verify_answer_node,
 )
 
 
-def decide_next_step(state: AgentState):
-    """
-    Decide what the agent should do after checking evidence.
-    """
-
-    # Evidence is sufficient → finish retrieval stage
+def decide_evidence_step(state: AgentState):
     if state.get("evidence_sufficient", False):
         return "generate"
 
-    # Evidence is insufficient → check retry limit
     retry_count = state.get("retry_count", 0)
 
     if retry_count >= 2:
@@ -26,16 +22,35 @@ def decide_next_step(state: AgentState):
     return "retry"
 
 
+def decide_verification_step(state: AgentState):
+    if state.get("answer_supported", False):
+        return "finish"
+
+    answer_retry_count = state.get(
+        "answer_retry_count",
+        0
+    )
+
+    if answer_retry_count >= 2:
+        return "finish"
+
+    return "regenerate"
+
+
+def regenerate_answer_node(state: AgentState) -> dict:
+    answer_retry_count = state.get(
+        "answer_retry_count",
+        0
+    )
+
+    return {
+        **state,
+        "answer_retry_count": answer_retry_count + 1,
+    }
+
+
 def build_agent_graph():
-    """
-    Build the VidyaSathi Agentic RAG workflow.
-    """
-
     graph = StateGraph(AgentState)
-
-    # -------------------------
-    # Add nodes
-    # -------------------------
 
     graph.add_node(
         "retrieve",
@@ -52,42 +67,60 @@ def build_agent_graph():
         retry_node
     )
 
-    # -------------------------
-    # Entry point
-    # -------------------------
+    graph.add_node(
+        "generate",
+        generate_answer_node
+    )
+
+    graph.add_node(
+        "verify",
+        verify_answer_node
+    )
+
+    graph.add_node(
+        "regenerate",
+        regenerate_answer_node
+    )
 
     graph.set_entry_point("retrieve")
-
-    # -------------------------
-    # Retrieval → Evidence check
-    # -------------------------
 
     graph.add_edge(
         "retrieve",
         "check_evidence"
     )
 
-    # -------------------------
-    # Evidence decision
-    # -------------------------
-
     graph.add_conditional_edges(
         "check_evidence",
-        decide_next_step,
+        decide_evidence_step,
         {
-            "generate": END,
+            "generate": "generate",
             "retry": "retry",
             "stop": END,
         }
     )
 
-    # -------------------------
-    # Retry → Retrieval
-    # -------------------------
-
     graph.add_edge(
         "retry",
         "retrieve"
+    )
+
+    graph.add_edge(
+        "generate",
+        "verify"
+    )
+
+    graph.add_conditional_edges(
+        "verify",
+        decide_verification_step,
+        {
+            "finish": END,
+            "regenerate": "regenerate",
+        }
+    )
+
+    graph.add_edge(
+        "regenerate",
+        "generate"
     )
 
     return graph.compile()
