@@ -1,0 +1,48 @@
+from backend.app.agent.graph import build_agent_graph
+
+
+def main():
+
+    print("=" * 70)
+    print("VIDYASATHI AGENT GRAPH TEST")
+    print("=" * 70)
+
+    agent = build_agent_graph()
+
+    initial_state = {
+        "query": "How can a program call a function running on another computer?",
+        "retry_count": 0,
+    }
+
+    result = agent.invoke(initial_state)
+
+    print("\n" + "=" * 70)
+    print("FINAL AGENT STATE")
+    print("=" * 70)
+
+    print("Query:")
+    print(result.get("query"))
+
+    print("\nRetrieved:",
+          len(result.get("retrieved_documents", [])))
+
+    print("Reranked:",
+          len(result.get("reranked_documents", [])))
+
+    print("Relevant:",
+          len(result.get("relevant_documents", [])))
+
+    print("\nEvidence sufficient:",
+          result.get("evidence_sufficient"))
+
+    print("Decision:",
+          result.get("decision"))
+
+    print("Retry count:",
+          result.get("retry_count"))
+
+    print("\n" + "=" * 70)
+
+
+if __name__ == "__main__":
+    main()
