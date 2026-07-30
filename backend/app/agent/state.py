@@ -5,6 +5,10 @@ class AgentState(TypedDict, total=False):
 
     query: str
 
+    query_type: str
+    search_strategy: str
+    search_queries: list
+
     retrieved_documents: list
     reranked_documents: list
     relevant_documents: list

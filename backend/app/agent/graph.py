@@ -2,6 +2,7 @@ from langgraph.graph import StateGraph, END
 
 from backend.app.agent.state import AgentState
 from backend.app.agent.nodes import (
+    query_analyzer_node,
     retrieve_and_rerank_node,
     check_evidence_node,
     retry_node,
@@ -10,7 +11,8 @@ from backend.app.agent.nodes import (
 )
 
 
-def decide_evidence_step(state: AgentState):
+def decide_next_step(state: AgentState):
+
     if state.get("evidence_sufficient", False):
         return "generate"
 
@@ -22,35 +24,14 @@ def decide_evidence_step(state: AgentState):
     return "retry"
 
 
-def decide_verification_step(state: AgentState):
-    if state.get("answer_supported", False):
-        return "finish"
-
-    answer_retry_count = state.get(
-        "answer_retry_count",
-        0
-    )
-
-    if answer_retry_count >= 2:
-        return "finish"
-
-    return "regenerate"
-
-
-def regenerate_answer_node(state: AgentState) -> dict:
-    answer_retry_count = state.get(
-        "answer_retry_count",
-        0
-    )
-
-    return {
-        **state,
-        "answer_retry_count": answer_retry_count + 1,
-    }
-
-
 def build_agent_graph():
+
     graph = StateGraph(AgentState)
+
+    graph.add_node(
+        "analyze_query",
+        query_analyzer_node
+    )
 
     graph.add_node(
         "retrieve",
@@ -77,12 +58,12 @@ def build_agent_graph():
         verify_answer_node
     )
 
-    graph.add_node(
-        "regenerate",
-        regenerate_answer_node
-    )
+    graph.set_entry_point("analyze_query")
 
-    graph.set_entry_point("retrieve")
+    graph.add_edge(
+        "analyze_query",
+        "retrieve"
+    )
 
     graph.add_edge(
         "retrieve",
@@ -91,7 +72,7 @@ def build_agent_graph():
 
     graph.add_conditional_edges(
         "check_evidence",
-        decide_evidence_step,
+        decide_next_step,
         {
             "generate": "generate",
             "retry": "retry",
@@ -109,18 +90,9 @@ def build_agent_graph():
         "verify"
     )
 
-    graph.add_conditional_edges(
-        "verify",
-        decide_verification_step,
-        {
-            "finish": END,
-            "regenerate": "regenerate",
-        }
-    )
-
     graph.add_edge(
-        "regenerate",
-        "generate"
+        "verify",
+        END
     )
 
     return graph.compile()
