@@ -1,6 +1,14 @@
 from backend.app.retrieval.retriever import retrieve
 from backend.app.retrieval.reranker import rerank, filter_relevant
-from backend.app.models.llm import generate_text
+from backend.app.models.router import(
+    generate_answer,
+    verify_answer,
+)
+import json
+
+from backend.app.agent.prompts import (
+    ANSWER_VERIFICATION_PROMPT,
+)
 
 
 def retrieve_and_rerank_node(state: dict) -> dict:
@@ -272,7 +280,7 @@ Academic Context:
 Answer:
 """
 
-    answer = generate_text(
+    answer = generate_answer(
         prompt=prompt,
         max_output_tokens=1000,
     )
@@ -329,8 +337,16 @@ SOURCE {i}
     prompt = f"""
 You are the answer verification component of VidyaSathi.
 
-Determine whether the generated answer is supported by the
-academic context.
+Determine whether the generated answer is completely supported
+by the academic context.
+
+Rules:
+
+1. Use ONLY the provided academic context.
+2. Do NOT use outside knowledge.
+3. Return ONLY valid JSON.
+4. Do NOT return markdown.
+5. Do NOT explain anything outside the JSON.
 
 Question:
 {query}
@@ -341,35 +357,33 @@ Academic Context:
 Generated Answer:
 {answer}
 
-Reply with exactly TWO lines.
+Return exactly one JSON object.
 
-First line must be exactly:
-SUPPORTED: YES
+Example if supported:
 
-or:
-SUPPORTED: NO
+{{
+    "supported": true,
+    "reason": "The generated answer is fully supported by the academic context."
+}}
 
-Second line must start with:
-REASON:
+Example if unsupported:
 
-Example:
-
-SUPPORTED: YES
-REASON: The answer is supported by the provided academic context.
-
-Do not use outside knowledge.
+{{
+    "supported": false,
+    "reason": "The generated answer contains information not supported by the academic context."
+}}
 """
 
     try:
 
-        verification = generate_text(
+        verification = verify_answer(
             prompt=prompt,
-            max_output_tokens=100,
-        )
+            max_output_tokens=200,
+        ).strip()
 
     except Exception as e:
 
-        print("\n Verification model error:")
+        print("\nVerification model error:")
         print(e)
 
         return {
@@ -382,7 +396,7 @@ Do not use outside knowledge.
             "decision": "VERIFICATION_FAILED",
         }
 
-    if not verification or not verification.strip():
+    if not verification:
 
         return {
             **state,
@@ -394,23 +408,35 @@ Do not use outside knowledge.
             "decision": "VERIFICATION_FAILED",
         }
 
-    verification = verification.strip()
+    try:
 
-    verification_upper = verification.upper()
+        result = json.loads(verification)
 
-    if "SUPPORTED: YES" in verification_upper:
+        supported = result.get(
+            "supported",
+            False
+        )
 
-        reason = verification
+        reason = result.get(
+            "reason",
+            "No reason provided."
+        )
 
-        if "REASON:" in verification_upper:
+    except Exception:
 
-            reason_start = verification_upper.index(
-                "REASON:"
-            )
+        print("\nInvalid verification response:")
+        print(verification)
 
-            reason = verification[
-                reason_start + len("REASON:"):
-            ].strip()
+        return {
+            **state,
+            "answer_supported": False,
+            "verification_reason": (
+                "Verification model returned invalid JSON."
+            ),
+            "decision": "VERIFICATION_FAILED",
+        }
+
+    if supported:
 
         return {
             **state,
@@ -419,34 +445,11 @@ Do not use outside knowledge.
             "decision": "ANSWER_VERIFIED",
         }
 
-    if "SUPPORTED: NO" in verification_upper:
-
-        reason = verification
-
-        if "REASON:" in verification_upper:
-
-            reason_start = verification_upper.index(
-                "REASON:"
-            )
-
-            reason = verification[
-                reason_start + len("REASON:"):
-            ].strip()
-
-        return {
-            **state,
-            "answer_supported": False,
-            "verification_reason": reason,
-            "decision": "REGENERATE_ANSWER",
-        }
-
     return {
         **state,
         "answer_supported": False,
-        "verification_reason": (
-            "Answer verification returned an invalid format."
-        ),
-        "decision": "VERIFICATION_FAILED",
+        "verification_reason": reason,
+        "decision": "REGENERATE_ANSWER",
     }
 
 def regenerate_answer_node(state: dict) -> dict:
