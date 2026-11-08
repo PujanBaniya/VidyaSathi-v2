@@ -1,5 +1,8 @@
-from pathlib import Path
+"""
+    It process the pdf and store the chunks and embeddings in ChromaDB for later retrieval.
+"""
 
+from pathlib import Path
 from backend.app.ingestion.loader import load_pdf
 from backend.app.ingestion.splitter import split_documents
 from backend.app.models.embeddings import embed_documents
@@ -7,9 +10,6 @@ from backend.app.retrieval.vectorstore import collection
 
 
 def index_pdf(file_path: str):
-    """
-    Process one PDF and store its chunks + embeddings in ChromaDB.
-    """
 
     print(f"\nProcessing: {file_path}")
 

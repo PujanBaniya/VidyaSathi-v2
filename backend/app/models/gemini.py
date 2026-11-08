@@ -10,9 +10,11 @@ load_dotenv()
 
 MODEL_NAME = "gemini-3.5-flash"
 
+MAX_ATTEMPTS = 3
+MAX_OUTPUT_TOKEN_LIMIT = 4096
+
 
 def get_llm():
-
     api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
@@ -20,75 +22,145 @@ def get_llm():
             "GEMINI_API_KEY is not set. Check your .env file."
         )
 
-    return genai.Client(
-        api_key=api_key
-    )
+    return genai.Client(api_key=api_key)
+
+
+def get_finish_reason(response) -> str:
+    """Return the first candidate's finish reason as a string."""
+
+    if not response.candidates:
+        return "UNKNOWN"
+
+    candidate = response.candidates[0]
+    reason = candidate.finish_reason
+
+    if reason is None:
+        return "UNKNOWN"
+
+    # Handle enum-like finish reasons across SDK representations.
+    return str(getattr(reason, "name", reason)).upper().split(".")[-1]
+
+
+def extract_response_text(response) -> str:
+    """Extract text from a Gemini response."""
+
+    if response.text and response.text.strip():
+        return response.text.strip()
+
+    if not response.candidates:
+        return ""
+
+    candidate = response.candidates[0]
+    content = candidate.content
+
+    if not content or not content.parts:
+        return ""
+
+    text_parts = [
+        part.text
+        for part in content.parts
+        if getattr(part, "text", None)
+    ]
+
+    return "".join(text_parts).strip()
 
 
 def generate_text(
     prompt: str,
     max_output_tokens: int = 500,
+    json_mode: bool = False,
 ) -> str:
-
     client = get_llm()
 
+    current_token_budget = max_output_tokens
     last_error = None
 
-    for attempt in range(3):
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        config_options = {
+            "max_output_tokens": current_token_budget,
+            "temperature": 0.2,
+        }
+
+        if json_mode:
+            config_options["response_mime_type"] = "application/json"
+
+        config = types.GenerateContentConfig(**config_options)
 
         try:
-
             response = client.models.generate_content(
                 model=MODEL_NAME,
                 contents=prompt,
-                config=types.GenerateContentConfig(
-                    max_output_tokens=max_output_tokens,
-                    temperature=0.2,
-                ),
+                config=config,
             )
 
-            if response.text:
-                return response.text.strip()
+            finish_reason = get_finish_reason(response)
+            usage = getattr(response, "usage_metadata", None)
 
-            if response.candidates:
+            print(
+                f"\nGemini attempt: {attempt}/{MAX_ATTEMPTS}"
+            )
+            print(
+                f"Output token budget: {current_token_budget}"
+            )
+            print(f"Finish reason: {finish_reason}")
+            print(f"Token usage: {usage}")
 
-                candidate = response.candidates[0]
+            answer = extract_response_text(response)
+
+            # Never treat a response stopped by the token limit
+            # as a complete answer.
+            if finish_reason == "MAX_TOKENS":
+                last_error = RuntimeError(
+                    "Gemini stopped because it reached the output-token "
+                    f"limit of {current_token_budget}."
+                )
 
                 if (
-                    candidate.content
-                    and candidate.content.parts
+                    attempt < MAX_ATTEMPTS
+                    and current_token_budget < MAX_OUTPUT_TOKEN_LIMIT
                 ):
+                    current_token_budget = min(
+                        current_token_budget * 2,
+                        MAX_OUTPUT_TOKEN_LIMIT,
+                    )
 
-                    text_parts = []
+                    print(
+                        "Retrying Gemini with a larger token budget:",
+                        current_token_budget,
+                    )
 
-                    for part in candidate.content.parts:
+                    continue
 
-                        if getattr(
-                            part,
-                            "text",
-                            None
-                        ):
+                raise last_error
 
-                            text_parts.append(
-                                part.text
-                            )
-
-                    if text_parts:
-                        return "".join(
-                            text_parts
-                        ).strip()
+            if answer:
+                return answer
 
             last_error = RuntimeError(
-                "Gemini returned an empty response."
+                "Gemini returned an empty response. "
+                f"Finish reason: {finish_reason}"
             )
 
         except Exception as error:
-
             last_error = error
 
-        if attempt < 2:
+            # A token-limit failure on the final attempt must not
+            # be returned as a successful, complete answer.
+            if (
+                isinstance(error, RuntimeError)
+                and "reached the output-token limit" in str(error)
+            ):
+                if attempt == MAX_ATTEMPTS:
+                    break
+
+                continue
+
+            print(f"Gemini attempt {attempt} failed: {error}")
+
+        if attempt < MAX_ATTEMPTS:
             time.sleep(2)
 
     raise RuntimeError(
-        f"Gemini failed to generate a response after 3 attempts: {last_error}"
+        "Gemini failed to generate a complete response after "
+        f"{MAX_ATTEMPTS} attempts: {last_error}"
     )

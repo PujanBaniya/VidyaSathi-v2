@@ -13,7 +13,7 @@ def main():
     print(agent.get_graph().draw_ascii())
 
     initial_state = {
-        "query": "How can a program call a function running on another computer?",
+        "query": "what is distributed object?",
         "retry_count": 0,
         "answer_retry_count": 0,
     }
