@@ -37,7 +37,6 @@ def get_finish_reason(response) -> str:
     if reason is None:
         return "UNKNOWN"
 
-    # Handle enum-like finish reasons across SDK representations.
     return str(getattr(reason, "name", reason)).upper().split(".")[-1]
 
 
@@ -65,17 +64,53 @@ def extract_response_text(response) -> str:
     return "".join(text_parts).strip()
 
 
+def is_daily_quota_exhausted(error: Exception) -> bool:
+    """
+    Detect Gemini daily quota exhaustion.
+
+    Daily quota exhaustion will not be retried because
+    waiting a few seconds cannot restore the daily quota.
+    """
+
+    error_message = str(error).lower()
+
+    daily_quota_indicators = [
+        "per day",
+        "per-day",
+        "daily quota",
+        "daily limit",
+        "requests per day",
+        "generate_requests_per_day",
+        "quota exceeded for quota metric",
+    ]
+
+    has_daily_indicator = any(
+        indicator in error_message
+        for indicator in daily_quota_indicators
+    )
+
+    is_quota_error = (
+        "resource_exhausted" in error_message
+        or "429" in error_message
+        or "quota" in error_message
+    )
+
+    return has_daily_indicator and is_quota_error
+
+
 def generate_text(
     prompt: str,
     max_output_tokens: int = 500,
     json_mode: bool = False,
 ) -> str:
+
     client = get_llm()
 
     current_token_budget = max_output_tokens
     last_error = None
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
+
         config_options = {
             "max_output_tokens": current_token_budget,
             "temperature": 0.2,
@@ -107,9 +142,9 @@ def generate_text(
 
             answer = extract_response_text(response)
 
-            # Never treat a response stopped by the token limit
-            # as a complete answer.
+            # Handle output-token limit.
             if finish_reason == "MAX_TOKENS":
+
                 last_error = RuntimeError(
                     "Gemini stopped because it reached the output-token "
                     f"limit of {current_token_budget}."
@@ -119,6 +154,7 @@ def generate_text(
                     attempt < MAX_ATTEMPTS
                     and current_token_budget < MAX_OUTPUT_TOKEN_LIMIT
                 ):
+
                     current_token_budget = min(
                         current_token_budget * 2,
                         MAX_OUTPUT_TOKEN_LIMIT,
@@ -142,22 +178,44 @@ def generate_text(
             )
 
         except Exception as error:
+
             last_error = error
 
-            # A token-limit failure on the final attempt must not
-            # be returned as a successful, complete answer.
+            # IMPORTANT:
+            # Do not retry when the daily quota is exhausted.
+            if is_daily_quota_exhausted(error):
+
+                print(
+                    "\nGemini daily quota exhausted."
+                )
+                print(
+                    "Stopping Gemini retries and switching to fallback."
+                )
+
+                raise RuntimeError(
+                    "Gemini daily quota exhausted. "
+                    "Use the configured fallback provider."
+                ) from error
+
+            # Handle token-limit failures separately.
             if (
                 isinstance(error, RuntimeError)
                 and "reached the output-token limit" in str(error)
             ):
+
                 if attempt == MAX_ATTEMPTS:
                     break
 
                 continue
 
-            print(f"Gemini attempt {attempt} failed: {error}")
+            print(
+                f"\nGemini attempt {attempt} failed: {error}"
+            )
 
+        # Retry temporary errors only.
         if attempt < MAX_ATTEMPTS:
+
+            print("Retrying Gemini after 2 seconds...")
             time.sleep(2)
 
     raise RuntimeError(
