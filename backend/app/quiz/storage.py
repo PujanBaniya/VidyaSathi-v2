@@ -185,5 +185,13 @@ def save_quiz_result_once(
             return cursor.rowcount == 1
 
 
+def get_quiz_result(quiz_id: str):
+    quiz = get_quiz(quiz_id)
+
+    if quiz is None or quiz["result"] is None:
+        return None
+
+    return quiz["result"]
+
 # Initialize the database when this module is imported.
 init_db()
