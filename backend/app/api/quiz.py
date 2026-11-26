@@ -1,5 +1,4 @@
 
-
 from fastapi import APIRouter, HTTPException
 from pydantic import ValidationError
 
@@ -10,6 +9,7 @@ from backend.app.quiz.models import (
     GeneratedQuestion,
     QuizSubmissionRequest,
     QuizResultResponse,
+    StudentProfileResponse,
 )
 
 from backend.app.quiz.generator import generate_quiz
@@ -21,6 +21,11 @@ from backend.app.quiz.storage import (
     save_quiz_result_once,
 )
 
+from backend.app.adaptive.profile import (
+    get_or_create_student_profile,
+    update_student_learning_profile,
+)
+
 
 router = APIRouter(
     prefix="/api/quiz",
@@ -28,11 +33,8 @@ router = APIRouter(
 )
 
 
-# --------------------------------------------------
-# Helper: Convert Pydantic models into dictionaries
-# --------------------------------------------------
-
 def to_dict(data):
+
     if hasattr(data, "model_dump"):
         return data.model_dump()
 
@@ -41,10 +43,6 @@ def to_dict(data):
 
     return data
 
-
-# --------------------------------------------------
-# Helper: Validate generated quiz
-# --------------------------------------------------
 
 def validate_generated_quiz(generated_quiz, expected_count):
 
@@ -58,37 +56,26 @@ def validate_generated_quiz(generated_quiz, expected_count):
     public_questions = generated_quiz.get("questions")
     answer_key = generated_quiz.get("answer_key")
 
-    if not quiz_id:
-        raise ValueError("Generated quiz has no quiz_id.")
-
-    if not topic or not difficulty:
-        raise ValueError("Quiz topic or difficulty is missing.")
+    if not quiz_id or not topic or not difficulty:
+        raise ValueError("Generated quiz metadata is incomplete.")
 
     if not isinstance(public_questions, list):
-        raise ValueError("Quiz questions must be a list.")
+        raise ValueError("Questions must be a list.")
 
     if not isinstance(answer_key, list):
-        raise ValueError("Quiz answer key must be a list.")
+        raise ValueError("Answer key must be a list.")
 
     if len(public_questions) != expected_count:
-        raise ValueError(
-            f"Expected {expected_count} questions, "
-            f"but received {len(public_questions)}."
-        )
+        raise ValueError("Generated question count is incorrect.")
 
     if len(answer_key) != expected_count:
-        raise ValueError(
-            f"Expected {expected_count} answer keys, "
-            f"but received {len(answer_key)}."
-        )
+        raise ValueError("Generated answer key count is incorrect.")
 
-    # Validate public questions
     validated_questions = [
         QuizQuestion.model_validate(question)
         for question in public_questions
     ]
 
-    # Validate private answer keys
     validated_answer_key = [
         GeneratedQuestion.model_validate(question)
         for question in answer_key
@@ -105,33 +92,25 @@ def validate_generated_quiz(generated_quiz, expected_count):
     ]
 
     if len(set(public_ids)) != len(public_ids):
-        raise ValueError("Duplicate question IDs in public questions.")
+        raise ValueError("Duplicate public question IDs.")
 
     if len(set(answer_ids)) != len(answer_ids):
-        raise ValueError("Duplicate question IDs in answer key.")
+        raise ValueError("Duplicate answer key IDs.")
 
     if set(public_ids) != set(answer_ids):
-        raise ValueError(
-            "Public question IDs do not match answer key IDs."
-        )
+        raise ValueError("Public questions and answer key do not match.")
 
     return {
         "quiz_id": quiz_id,
         "topic": topic,
         "difficulty": difficulty,
-        "questions": [
-            to_dict(question)
-            for question in validated_questions
-        ],
-        "answer_key": [
-            to_dict(question)
-            for question in validated_answer_key
-        ],
+        "questions": [to_dict(q) for q in validated_questions],
+        "answer_key": [to_dict(q) for q in validated_answer_key],
     }
 
 
 # --------------------------------------------------
-# 1. GENERATE QUIZ
+# 1. GENERATE ADAPTIVE QUIZ
 # --------------------------------------------------
 
 @router.post(
@@ -142,28 +121,38 @@ def create_quiz(request: QuizGenerateRequest):
 
     try:
 
-        # Generate questions using RAG context
+        # Retrieve or automatically create student profile.
+        profile = get_or_create_student_profile(
+            request.student_id
+        )
+
+        # Use requested difficulty if provided.
+        # Otherwise use the adaptive recommendation.
+        selected_difficulty = (
+            request.difficulty
+            or profile["current_difficulty"]
+        )
+
         generated_quiz = generate_quiz(
             topic=request.topic,
             num_questions=request.num_questions,
-            difficulty=request.difficulty,
+            difficulty=selected_difficulty,
         )
 
-        # Validate generated questions and answer key
         quiz_data = validate_generated_quiz(
             generated_quiz,
-            request.num_questions
+            request.num_questions,
         )
 
-        # Store answer key privately in SQLite
+        # Store quiz with its owner/student ID.
         save_quiz(
             quiz_id=quiz_data["quiz_id"],
             topic=quiz_data["topic"],
             difficulty=quiz_data["difficulty"],
             answer_key=quiz_data["answer_key"],
+            student_id=request.student_id,
         )
 
-        # Return questions without exposing correct answers
         return QuizGenerateResponse(
             success=True,
             quiz_id=quiz_data["quiz_id"],
@@ -176,11 +165,8 @@ def create_quiz(request: QuizGenerateRequest):
 
         raise HTTPException(
             status_code=422,
-            detail=f"Quiz validation failed: {str(e)}"
+            detail=str(e),
         )
-
-    except HTTPException:
-        raise
 
     except Exception as e:
 
@@ -188,12 +174,12 @@ def create_quiz(request: QuizGenerateRequest):
 
         raise HTTPException(
             status_code=500,
-            detail="Failed to generate quiz."
+            detail="Failed to generate quiz.",
         )
 
 
 # --------------------------------------------------
-# 2. SUBMIT QUIZ
+# 2. SUBMIT AND EVALUATE QUIZ
 # --------------------------------------------------
 
 @router.post(
@@ -204,22 +190,20 @@ def submit_quiz(request: QuizSubmissionRequest):
 
     try:
 
-        # Retrieve quiz and private answer key
         quiz = get_quiz(request.quiz_id)
 
         if quiz is None:
 
             raise HTTPException(
                 status_code=404,
-                detail="Quiz not found. Check the quiz_id."
+                detail="Quiz not found.",
             )
 
-        # Prevent multiple submissions
         if quiz.get("submitted_at") is not None:
 
             raise HTTPException(
                 status_code=409,
-                detail="This quiz has already been submitted."
+                detail="Quiz has already been submitted.",
             )
 
         answer_key = quiz.get("answer_key")
@@ -228,10 +212,10 @@ def submit_quiz(request: QuizSubmissionRequest):
 
             raise HTTPException(
                 status_code=500,
-                detail="Quiz answer key is missing."
+                detail="Quiz answer key is missing.",
             )
 
-        # Evaluate student answers
+        # Evaluate submitted answers.
         result = evaluate_quiz(
             answer_key=answer_key,
             student_answers=request.answers,
@@ -240,25 +224,51 @@ def submit_quiz(request: QuizSubmissionRequest):
 
         result_data = to_dict(result)
 
-        # Validate result before saving
         validated_result = QuizResultResponse.model_validate(
             result_data
         )
 
         result_data = to_dict(validated_result)
 
-        # Save result permanently in SQLite
+        # Save result once.
         saved = save_quiz_result_once(
             request.quiz_id,
-            result_data
+            result_data,
         )
 
         if not saved:
 
             raise HTTPException(
                 status_code=409,
-                detail="This quiz has already been submitted."
+                detail="Quiz has already been submitted.",
             )
+
+        # Update adaptive profile after saving the result.
+        student_id = quiz.get("student_id")
+
+        if student_id:
+
+            try:
+
+                updated_profile = update_student_learning_profile(
+                    student_id=student_id,
+                    quiz_result=result_data,
+                    topic=quiz["topic"],
+                )
+
+                print(
+                    "Adaptive profile updated:",
+                    updated_profile,
+                )
+
+            except Exception as profile_error:
+
+                # Preserve successful quiz submission even if
+                # profile updating encounters an error.
+                print(
+                    "Student profile update failed:",
+                    profile_error,
+                )
 
         return result_data
 
@@ -269,7 +279,7 @@ def submit_quiz(request: QuizSubmissionRequest):
 
         raise HTTPException(
             status_code=422,
-            detail=f"Submission validation failed: {str(e)}"
+            detail=str(e),
         )
 
     except Exception as e:
@@ -278,12 +288,12 @@ def submit_quiz(request: QuizSubmissionRequest):
 
         raise HTTPException(
             status_code=500,
-            detail="Failed to evaluate quiz submission."
+            detail="Failed to evaluate quiz.",
         )
 
 
 # --------------------------------------------------
-# 3. RETRIEVE SAVED QUIZ RESULT
+# 3. RETRIEVE QUIZ RESULT
 # --------------------------------------------------
 
 @router.get(
@@ -292,50 +302,48 @@ def submit_quiz(request: QuizSubmissionRequest):
 )
 def retrieve_quiz_result(quiz_id: str):
 
-    try:
+    quiz = get_quiz(quiz_id)
 
-        # Retrieve quiz directly from SQLite
-        quiz = get_quiz(quiz_id)
-
-        if quiz is None:
-
-            raise HTTPException(
-                status_code=404,
-                detail=f"Quiz {quiz_id} was not found in the database."
-            )
-
-        # Read saved result from the retrieved quiz
-        result = quiz.get("result")
-
-        if result is None:
-
-            raise HTTPException(
-                status_code=404,
-                detail="Quiz exists, but no submission result has been saved."
-            )
-
-        # Validate stored result
-        validated_result = QuizResultResponse.model_validate(
-            result
-        )
-
-        return validated_result
-
-    except HTTPException:
-        raise
-
-    except (ValueError, ValidationError) as e:
+    if quiz is None:
 
         raise HTTPException(
-            status_code=500,
-            detail=f"Stored quiz result is invalid: {str(e)}"
+            status_code=404,
+            detail="Quiz not found.",
         )
+
+    result = quiz.get("result")
+
+    if result is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Quiz has not been submitted yet.",
+        )
+
+    return result
+
+
+# --------------------------------------------------
+# 4. RETRIEVE STUDENT LEARNING PROFILE
+# --------------------------------------------------
+
+@router.get(
+    "/students/{student_id}/profile",
+    response_model=StudentProfileResponse
+)
+def retrieve_student_profile(student_id: str):
+
+    try:
+
+        profile = get_or_create_student_profile(student_id)
+
+        return profile
 
     except Exception as e:
 
-        print(f"Quiz result retrieval error: {e}")
+        print(f"Student profile retrieval error: {e}")
 
         raise HTTPException(
             status_code=500,
-            detail="Failed to retrieve quiz result."
+            detail="Failed to retrieve student profile.",
         )
