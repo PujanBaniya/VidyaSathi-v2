@@ -10,15 +10,10 @@ def evaluate_quiz(
     quiz_id: str,
 ) -> dict:
     """
-    Evaluate a student's quiz submission.
+    Evaluate quiz answers.
 
-    Args:
-        answer_key: Internally stored generated questions.
-        student_answers: Dictionary such as {"Q1": "A", "Q2": "C"}.
-        quiz_id: Unique quiz identifier.
-
-    Returns:
-        Quiz evaluation result with score and question feedback.
+    Missing or empty answers are counted as unanswered.
+    They are never automatically assigned an option.
     """
 
     if not answer_key:
@@ -27,7 +22,7 @@ def evaluate_quiz(
     if not isinstance(student_answers, dict):
         raise ValueError("Student answers must be a dictionary.")
 
-    # Build lookup of valid question IDs.
+    # Build question lookup.
     question_lookup = {
         question["question_id"]: question
         for question in answer_key
@@ -36,7 +31,7 @@ def evaluate_quiz(
     if len(question_lookup) != len(answer_key):
         raise ValueError("Duplicate question IDs found in answer key.")
 
-    # Reject answers for questions that do not belong to this quiz.
+    # Reject unknown question IDs.
     unknown_questions = set(student_answers) - set(question_lookup)
 
     if unknown_questions:
@@ -45,21 +40,36 @@ def evaluate_quiz(
         )
 
     total_questions = len(answer_key)
+
     correct_answers = 0
+    incorrect_answers = 0
+    unanswered_questions = 0
+
     feedback = []
 
     for question in answer_key:
+
         question_id = question["question_id"]
         correct_option = question["correct_answer"]
 
+        # Get the submitted answer.
         selected_option = student_answers.get(question_id)
 
-        # No submitted answer.
-        if selected_option is None:
+        # Handle unanswered questions.
+        if selected_option is None or (
+            isinstance(selected_option, str)
+            and not selected_option.strip()
+        ):
+            selected_option = None
             is_correct = False
-            selected_option = ""
+            unanswered_questions += 1
 
         else:
+            if not isinstance(selected_option, str):
+                raise ValueError(
+                    f"Invalid answer type for {question_id}."
+                )
+
             selected_option = selected_option.strip().upper()
 
             if selected_option not in {"A", "B", "C", "D"}:
@@ -67,30 +77,23 @@ def evaluate_quiz(
                     f"Invalid answer for {question_id}."
                 )
 
-            is_correct = selected_option == correct_option
+            if selected_option == correct_option:
+                is_correct = True
+                correct_answers += 1
+            else:
+                is_correct = False
+                incorrect_answers += 1
 
-        if is_correct:
-            correct_answers += 1
-
+        # Save feedback without inventing an answer.
         feedback.append(
             QuestionFeedback(
                 question_id=question_id,
-                selected_option=selected_option,
+                selected_option=selected_option or "",
                 correct_option=correct_option,
                 is_correct=is_correct,
                 explanation=question["explanation"],
             ).model_dump()
         )
-
-    incorrect_answers = sum(
-        1 for item in feedback
-        if item["selected_option"] and not item["is_correct"]
-    )
-
-    unanswered_questions = sum(
-        1 for item in feedback
-        if not item["selected_option"]
-    )
 
     score_percentage = round(
         (correct_answers / total_questions) * 100,
