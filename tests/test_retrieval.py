@@ -1,69 +1,67 @@
-# import os
-# from dotenv import load_dotenv
 
-# load_dotenv()
+from contextlib import asynccontextmanager
 
-# key = os.getenv("GEMINI_API_KEY")
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-# if key:
-#     print("✓ Gemini API key loaded successfully")
-#     print("Key starts with:", key[:8] + "...")
-# else:
-#     print("✗ Gemini API key NOT found")
+from backend.app.database.connection import init_db
 
-from backend.app.retrieval.retriever import retrieve
-from backend.app.retrieval.reranker import rerank, filter_relevant
+from backend.app.api.quiz import router as quiz_router
+from backend.app.api.chat import router as chat_router
+from backend.app.api.student import router as student_router
+from backend.app.api.history import router as history_router
 
 
-def main():
+# Initialize the database when the application starts.
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    print("VidyaSathi chat-history database initialized.")
 
-    query = "what is DBMS?"
+    yield
 
-    print("=" * 70)
-    print("VIDYASATHI RETRIEVAL TEST")
-    print("=" * 70)
-
-    print("\nQUERY")
-    print(query)
-
-    retrieved_documents = retrieve(
-        query=query,
-        top_k=10
-    )
-
-    print("\nRetrieved:", len(retrieved_documents))
-
-    reranked_documents = rerank(
-        query=query,
-        documents=retrieved_documents,
-        top_k=5
-    )
-
-    print("Reranked:", len(reranked_documents))
-
-    relevant_documents = filter_relevant(
-        reranked_documents,
-        min_score=-4.0
-    )
-
-    print("Relevant:", len(relevant_documents))
-
-    print("\n" + "=" * 70)
-    print("TOP RERANKED DOCUMENTS")
-    print("=" * 70)
-
-    for i, document in enumerate(
-        reranked_documents,
-        start=1
-    ):
-
-        print(f"\nDOCUMENT {i}")
-        print("Rerank score:", document["rerank_score"])
-        print("Content:")
-        print(document["content"][:500])
-
-    print("\n" + "=" * 70)
+    # Application shutdown cleanup can be added here if needed.
 
 
-if __name__ == "__main__":
-    main()
+# Create FastAPI application.
+app = FastAPI(
+    title="VidyaSathi API",
+    description="Academic AI Assistant powered by Agentic RAG",
+    version="1.0.0",
+    lifespan=lifespan
+)
+
+
+# Configure CORS.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# Register API routers.
+app.include_router(chat_router)
+app.include_router(quiz_router)
+app.include_router(student_router)
+app.include_router(history_router)
+
+
+# Root endpoint.
+@app.get("/")
+def root():
+    return {
+        "success": True,
+        "message": "Welcome to VidyaSathi API",
+    }
+
+
+# Health-check endpoint.
+@app.get("/health")
+def health():
+    return {
+        "success": True,
+        "status": "healthy",
+    }

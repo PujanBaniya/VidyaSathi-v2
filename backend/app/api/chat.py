@@ -14,6 +14,11 @@ from backend.app.visual.visual_retriever import (
     resolve_image_path,
 )
 
+from backend.app.services.chat_history import (
+    get_student,
+    get_conversation_messages,
+    save_chat_turn,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +48,18 @@ class ChatRequest(BaseModel):
         min_length=1,
         max_length=2000,
         description="The student's academic question",
+    )
+
+    student_id: str = Field(
+        ...,
+        min_length=36,
+        max_length=36,
+        description="The student's unique ID",
+    )
+
+    conversation_id: str | None = Field(
+        default=None,
+        description="Existing conversation ID. Omit to start a new conversation.",
     )
 
 
@@ -76,6 +93,9 @@ class ChatResponse(BaseModel):
     verification_reason: str
     sources: list[SourceResponse]
     visuals: list[VisualResponse] = Field(default_factory=list)
+
+    student_id: str
+    conversation_id: str
 
 
 # --------------------------------------------------
@@ -198,7 +218,7 @@ def get_response_status(decision: str, verified: bool) -> str:
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
-    """Submit a student's academic question to VidyaSathi."""
+    """Process an academic question and save its conversation."""
 
     question = request.question.strip()
 
@@ -208,12 +228,43 @@ def chat(request: ChatRequest):
             detail="Question cannot be empty.",
         )
 
+    # --------------------------------------------------
+    # VALIDATE STUDENT
+    # --------------------------------------------------
+
+    student = get_student(request.student_id)
+
+    if student is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found. Create a student first.",
+        )
+
+    # --------------------------------------------------
+    # VALIDATE EXISTING CONVERSATION
+    # --------------------------------------------------
+
+    if request.conversation_id:
+
+        existing_conversation = get_conversation_messages(
+            request.student_id,
+            request.conversation_id,
+        )
+
+        if existing_conversation is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Conversation not found for this student.",
+            )
+
     try:
+
+        # --------------------------------------------------
+        # RUN AGENTIC RAG
+        # --------------------------------------------------
 
         agent = get_agent()
 
-        # Subject and chapter are detected automatically
-        # from retrieved academic document metadata.
         result = agent.invoke(
             {
                 "query": question,
@@ -223,6 +274,7 @@ def chat(request: ChatRequest):
         )
 
         answer = result.get("answer") or ""
+
         decision = result.get("decision") or "UNKNOWN"
 
         answer_supported = result.get(
@@ -248,7 +300,10 @@ def chat(request: ChatRequest):
                 "from the available academic material."
             )
 
-        # Extract academic sources.
+        # --------------------------------------------------
+        # EXTRACT ACADEMIC SOURCES
+        # --------------------------------------------------
+
         documents = result.get("relevant_documents") or []
 
         sources = extract_sources(documents)
@@ -259,9 +314,6 @@ def chat(request: ChatRequest):
 
         visuals = []
 
-        # Images are returned only if:
-        # 1. The student explicitly requested a visual.
-        # 2. The generated academic answer was verified.
         if (
             verified
             and result.get("visual_required", False)
@@ -286,14 +338,52 @@ def chat(request: ChatRequest):
                     )
                 )
 
+        # --------------------------------------------------
+        # SAVE CHAT HISTORY
+        # --------------------------------------------------
+
+        try:
+
+            saved_conversation_id = save_chat_turn(
+                student_id=request.student_id,
+                conversation_id=request.conversation_id,
+                question=question,
+                answer=answer,
+            )
+
+        except ValueError as error:
+
+            logger.exception("Chat history validation failed.")
+
+            raise HTTPException(
+                status_code=400,
+                detail=str(error),
+            )
+
+        except Exception:
+
+            logger.exception("Failed to save chat history.")
+
+            raise HTTPException(
+                status_code=500,
+                detail="The answer was generated, but chat history could not be saved.",
+            )
+
+        # --------------------------------------------------
+        # LOGGING
+        # --------------------------------------------------
+
         logger.info(
             "Chat result: decision=%s, success=%s, "
-            "verified=%s, visual_required=%s, "
+            "verified=%s, student_id=%s, "
+            "conversation_id=%s, visual_required=%s, "
             "visuals=%s, detected_subjects=%s, "
             "detected_chapters=%s, sources=%s",
             decision,
             success,
             verified,
+            request.student_id,
+            saved_conversation_id,
             result.get("visual_required", False),
             len(visuals),
             result.get("detected_subjects", []),
@@ -317,6 +407,8 @@ def chat(request: ChatRequest):
             ),
             sources=sources,
             visuals=visuals,
+            student_id=request.student_id,
+            conversation_id=saved_conversation_id,
         )
 
     except HTTPException:

@@ -262,3 +262,30 @@
 .visual-caption p {
   margin: 4px 0;
 }
+.chat-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.chat-toolbar p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #888;
+}
+
+.chat-toolbar button {
+  border: none;
+  border-radius: 7px;
+  padding: 9px 14px;
+  background: #6254d9;
+  color: white;
+  cursor: pointer;
+}
+
+.chat-toolbar button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
