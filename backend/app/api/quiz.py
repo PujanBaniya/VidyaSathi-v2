@@ -1,6 +1,7 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import ValidationError
+
 
 from backend.app.quiz.models import (
     QuizGenerateRequest,
@@ -19,6 +20,9 @@ from backend.app.quiz.storage import (
     save_quiz,
     get_quiz,
     save_quiz_result_once,
+    get_student_quiz_history,
+    get_student_topic_performance,
+    get_student_progress,
 )
 
 from backend.app.adaptive.profile import (
@@ -346,4 +350,111 @@ def retrieve_student_profile(student_id: str):
         raise HTTPException(
             status_code=500,
             detail="Failed to retrieve student profile.",
+        )
+
+
+# --------------------------------------------------
+# 5. STUDENT QUIZ HISTORY
+# --------------------------------------------------
+
+@router.get("/students/{student_id}/history")
+def retrieve_student_quiz_history(
+    student_id: str,
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    """
+    Retrieve the student's latest completed quiz attempts.
+    """
+
+    try:
+        history = get_student_quiz_history(
+            student_id=student_id,
+            limit=limit,
+        )
+
+        return {
+            "success": True,
+            **history,
+        }
+
+    except ValueError as e:
+        raise HTTPException(
+            status_code=422,
+            detail=str(e),
+        )
+
+    except Exception as e:
+        print(f"Quiz history retrieval error: {e}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve quiz history.",
+        )
+
+
+# --------------------------------------------------
+# 6. STUDENT TOPIC-WISE PERFORMANCE
+# --------------------------------------------------
+
+@router.get("/students/{student_id}/topic-performance")
+def retrieve_topic_performance(student_id: str):
+    """
+    Retrieve accuracy and performance for each topic.
+    """
+
+    try:
+        performance = get_student_topic_performance(
+            student_id=student_id,
+        )
+
+        return {
+            "success": True,
+            **performance,
+        }
+
+    except Exception as e:
+        print(f"Topic performance retrieval error: {e}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve topic performance.",
+        )
+
+
+# --------------------------------------------------
+# 7. STUDENT LEARNING PROGRESS
+# --------------------------------------------------
+
+@router.get("/students/{student_id}/progress")
+def retrieve_student_progress(
+    student_id: str,
+    limit: int = Query(default=100, ge=1, le=100),
+):
+    """
+    Retrieve chronological quiz scores for a progress chart.
+    """
+
+    try:
+        progress = get_student_progress(
+            student_id=student_id,
+            limit=limit,
+        )
+
+        return {
+            "success": True,
+            **progress,
+        }
+
+    except ValueError as e:
+        raise HTTPException(
+            status_code=422,
+            detail=str(e),
+        )
+
+    except Exception as e:
+        print(f"Student progress retrieval error: {e}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve student progress.",
         )

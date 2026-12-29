@@ -216,3 +216,49 @@
 .message-sources li {
   margin-top: 5px;
 }
+
+
+/* Extracted academic PDF diagrams */
+
+.message-visuals {
+  margin-top: 20px;
+  width: 100%;
+}
+
+.message-visuals h3 {
+  font-size: 16px;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.visual-card {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #dfe3e8;
+  border-radius: 10px;
+  background: #ffffff;
+  max-width: 100%;
+}
+
+.academic-visual {
+  display: block;
+  width: 100%;
+  max-width: 650px;
+  height: auto;
+  max-height: 550px;
+  object-fit: contain;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+
+.visual-caption {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e5e7eb;
+  font-size: 13px;
+  color: #555;
+}
+
+.visual-caption p {
+  margin: 4px 0;
+}

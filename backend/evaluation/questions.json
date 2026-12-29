@@ -1,0 +1,218 @@
+
+{
+  "dataset_name": "VidyaSathi RAG Evaluation",
+  "version": "1.0",
+  "total_questions": 30,
+  "questions": [
+    {
+      "id": "CN01",
+      "subject": "Computer Network",
+      "question": "What is the OSI reference model?",
+      "expected_sources": ["chapter1_ext.pdf", "chapter1_ext (1).pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN02",
+      "subject": "Computer Network",
+      "question": "What is the purpose of a layered network architecture?",
+      "expected_sources": ["Top Down Approach to Computer Networking.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN03",
+      "subject": "Computer Network",
+      "question": "What are the responsibilities of the application layer?",
+      "expected_sources": ["Application Layer.pdf", "Top Down Approach to Computer Networking.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN04",
+      "subject": "Computer Network",
+      "question": "Explain the working of HTTP.",
+      "expected_sources": ["Top Down Approach to Computer Networking.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN05",
+      "subject": "Computer Network",
+      "question": "What is DNS and how does name resolution work?",
+      "expected_sources": ["Top Down Approach to Computer Networking.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN06",
+      "subject": "Computer Network",
+      "question": "Differentiate between TCP and UDP.",
+      "expected_sources": ["transportLayer.pdf", "Top Down Approach to Computer Networking.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN07",
+      "subject": "Computer Network",
+      "question": "Explain TCP connection establishment.",
+      "expected_sources": ["transportLayer.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN08",
+      "subject": "Computer Network",
+      "question": "What is subnetting in computer networks?",
+      "expected_sources": ["subnetting.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN09",
+      "subject": "Computer Network",
+      "question": "What are the main features of IPv6?",
+      "expected_sources": ["IPv6.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN10",
+      "subject": "Computer Network",
+      "question": "Explain the functions of the network layer.",
+      "expected_sources": ["Chapter4-Network Layer .pdf", "InternetLayer.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN11",
+      "subject": "Computer Network",
+      "question": "What is the purpose of the data link layer?",
+      "expected_sources": ["DatalinkLayer.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN12",
+      "subject": "Computer Network",
+      "question": "What are the different network devices and their functions?",
+      "expected_sources": ["NetworkDevices.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN13",
+      "subject": "Computer Network",
+      "question": "Explain common security issues in computer networks.",
+      "expected_sources": ["Security in Computer Networks.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN14",
+      "subject": "Computer Network",
+      "question": "What is Multiprotocol Label Switching (MPLS)?",
+      "expected_sources": ["MPLS_basic.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "CN15",
+      "subject": "Computer Network",
+      "question": "What is frame relay?",
+      "expected_sources": ["FrameRelay.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS01",
+      "subject": "Distributed System",
+      "question": "What is Remote Procedure Call (RPC)?",
+      "expected_sources": ["2.1[RPC & RMI].pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS02",
+      "subject": "Distributed System",
+      "question": "What is Remote Method Invocation (RMI)?",
+      "expected_sources": ["2.1[RPC & RMI].pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS03",
+      "subject": "Distributed System",
+      "question": "Explain the architecture and working of SUN-NFS.",
+      "expected_sources": ["2.2[SUN-NFS].pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS04",
+      "subject": "Distributed System",
+      "question": "What is a naming service in distributed systems?",
+      "expected_sources": ["2.3[NameServices].pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS05",
+      "subject": "Distributed System",
+      "question": "What is CORBA and what is its purpose?",
+      "expected_sources": ["CHAPTER-4[Distributed Heterogenous Applications & CORBA].pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS06",
+      "subject": "Distributed System",
+      "question": "Explain Lamport's mutual exclusion algorithm.",
+      "expected_sources": ["Chapter-6-CoordinationAgreement.pdf", "Chapter_6[Coordination & Agreement].pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS07",
+      "subject": "Distributed System",
+      "question": "Explain the Ricart-Agrawala algorithm.",
+      "expected_sources": ["Ricart Agarwala II.pdf", "Chapter-6-CoordinationAgreement.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS08",
+      "subject": "Distributed System",
+      "question": "What is replication in distributed systems?",
+      "expected_sources": ["Chapter7-Replication[Slides].pdf", "Chapter_7.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "DS09",
+      "subject": "Distributed System",
+      "question": "What is a vector clock and how does it track causal relationships?",
+      "expected_sources": [],
+      "answerable": false
+    },
+    {
+      "id": "DS10",
+      "subject": "Distributed System",
+      "question": "What is transaction recovery in distributed systems?",
+      "expected_sources": ["Transaction Recovery.pdf", "Transaction Recovery[PPT contents].pdf"],
+      "answerable": true
+    },
+    {
+      "id": "EES01",
+      "subject": "Energy Environment and Society",
+      "question": "Explain how hydropower generates electricity.",
+      "expected_sources": ["Hydropower.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "EES02",
+      "subject": "Energy Environment and Society",
+      "question": "Explain the working principle of wind energy.",
+      "expected_sources": ["wind.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "EES03",
+      "subject": "Energy Environment and Society",
+      "question": "What is bioenergy and what are its major sources?",
+      "expected_sources": ["bioenergy.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "EES04",
+      "subject": "Energy Environment and Society",
+      "question": "What is geothermal energy and how is it utilized?",
+      "expected_sources": ["Geothermal Energy.pdf"],
+      "answerable": true
+    },
+    {
+      "id": "EES05",
+      "subject": "Energy Environment and Society",
+      "question": "Explain different energy storage technologies.",
+      "expected_sources": ["Energy Storage.pdf"],
+      "answerable": true
+    }
+  ]
+}

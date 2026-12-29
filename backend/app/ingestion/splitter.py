@@ -1,11 +1,15 @@
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
 def split_documents(pages):
+    """
+    Split PDF pages into chunks while preserving metadata.
+    """
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=800,
-        chunk_overlap=150
+        chunk_overlap=150,
     )
 
     documents = []
@@ -20,7 +24,9 @@ def split_documents(pages):
 
             chunk.metadata = {
                 "source": page["source"],
-                "page": page["page"]
+                "page": int(page["page"]),
+                "subject": page.get("subject", "General"),
+                "chapter": page.get("chapter", "Unknown"),
             }
 
             documents.append(chunk)

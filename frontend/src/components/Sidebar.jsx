@@ -1,4 +1,6 @@
+
 import { NavLink } from "react-router-dom";
+
 function Sidebar() {
   return (
     <aside className="sidebar">
@@ -10,45 +12,60 @@ function Sidebar() {
 
       <nav>
         <NavLink
-          className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
           to="/"
           end
+          className={({ isActive }) =>
+            `nav-link ${isActive ? "active" : ""}`
+          }
         >
           🏠 Dashboard
         </NavLink>
 
         <NavLink
-          className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
           to="/study-assistant"
+          className={({ isActive }) =>
+            `nav-link ${isActive ? "active" : ""}`
+          }
         >
           🤖 AI Study Assistant
         </NavLink>
 
-        <a className="nav-link" href="#papers">
+        <a className="nav-link" href="/#papers">
           📄 Past Questions
         </a>
 
-        {/* <a className="nav-link" href="#viva">
-          🎤 AI Viva Practice
-        </a> */}
-
-        {/* <a className="nav-link" href="#progress">
-          📊 My Progress
-        </a> */}
         <NavLink
-        to="/quiz-practice"
-        className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-      >
-        🎤 AI Viva Practice
-      </NavLink>
-      </nav>
+          to="/quiz-practice"
+          className={({ isActive }) =>
+            `nav-link ${isActive ? "active" : ""}`
+          }
+        >
+          🎤 AI Viva Practice
+        </NavLink>
 
-      <NavLink
-        to = "/dashboard"
-        className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-      >
-        📊 Student Dashboard
-      </NavLink>
+        <NavLink
+          to="/dashboard"
+          end
+          className={({ isActive }) =>
+            `nav-link ${isActive ? "active" : ""}`
+          }
+        >
+          📊 Student Dashboard
+        </NavLink>
+
+        <NavLink
+          to="/dashboard#progress"
+          className={({ isActive }) =>
+            `nav-link ${
+              isActive && window.location.hash === "#progress"
+                ? "active"
+                : ""
+            }`
+          }
+        >
+          📈 My Progress
+        </NavLink>
+      </nav>
 
       <div className="sidebar-bottom">
         <p>Built for engineering students</p>

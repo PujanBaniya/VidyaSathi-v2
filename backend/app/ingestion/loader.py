@@ -1,34 +1,47 @@
+
 import fitz
 from pathlib import Path
 
 
-def load_pdf(file_path: str):
+def load_pdf(
+    file_path: str,
+    subject: str = "General",
+    chapter: str = "Unknown",
+):
     """
     Extract text from every page of a PDF.
 
-    Returns:
-        list[dict]: Each item contains:
-        - text
-        - page
-        - source
+    Returns a list of dictionaries containing:
+    - text
+    - page
+    - source
+    - subject
+    - chapter
     """
 
-    document = fitz.open(file_path)
+    pdf_path = Path(file_path)
+
+    if not pdf_path.exists():
+        raise FileNotFoundError(f"PDF not found: {file_path}")
+
+    if pdf_path.suffix.lower() != ".pdf":
+        raise ValueError(f"Not a PDF file: {file_path}")
 
     pages = []
 
-    for page_number, page in enumerate(document):
+    with fitz.open(pdf_path) as document:
 
-        text = page.get_text()
+        for page_number, page in enumerate(document, start=1):
 
-        if text.strip():
+            text = page.get_text("text")
 
-            pages.append({
-                "text": text,
-                "page": page_number + 1,
-                "source": Path(file_path).name
-            })
-
-    document.close()
+            if text.strip():
+                pages.append({
+                    "text": text,
+                    "page": page_number,
+                    "source": pdf_path.name,
+                    "subject": subject,
+                    "chapter": chapter,
+                })
 
     return pages

@@ -4,9 +4,16 @@ from functools import lru_cache
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend.app.agent.graph import build_agent_graph
+
+from backend.app.visual.visual_retriever import (
+    load_image_manifest,
+    resolve_image_path,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -16,15 +23,19 @@ router = APIRouter(
 )
 
 
-# Build the LangGraph agent once and reuse it.
+# --------------------------------------------------
+# 1. AGENT INITIALIZATION
+# --------------------------------------------------
+
 @lru_cache(maxsize=1)
 def get_agent():
+    """Build the LangGraph agent once and reuse it."""
     return build_agent_graph()
 
 
-# -----------------------------
-# REQUEST MODEL
-# -----------------------------
+# --------------------------------------------------
+# 2. REQUEST MODEL
+# --------------------------------------------------
 
 class ChatRequest(BaseModel):
     question: str = Field(
@@ -35,14 +46,24 @@ class ChatRequest(BaseModel):
     )
 
 
-# -----------------------------
-# RESPONSE MODELS
-# -----------------------------
+# --------------------------------------------------
+# 3. RESPONSE MODELS
+# --------------------------------------------------
 
 class SourceResponse(BaseModel):
     document: str
     page: Any = None
     excerpt: str = ""
+
+
+class VisualResponse(BaseModel):
+    image_id: str
+    image_url: str
+    source: str
+    page: Any = None
+    subject: str = ""
+    width: int | None = None
+    height: int | None = None
 
 
 class ChatResponse(BaseModel):
@@ -54,16 +75,18 @@ class ChatResponse(BaseModel):
     decision: str
     verification_reason: str
     sources: list[SourceResponse]
+    visuals: list[VisualResponse] = Field(default_factory=list)
 
 
-# -----------------------------
-# DOCUMENT FIELD HELPERS
-# -----------------------------
+# --------------------------------------------------
+# 4. DOCUMENT FIELD HELPERS
+# --------------------------------------------------
 
 def get_document_fields(document):
     """Extract metadata and content from documents or dictionaries."""
 
     if isinstance(document, dict):
+
         metadata = document.get("metadata") or {}
 
         content = (
@@ -72,7 +95,9 @@ def get_document_fields(document):
             or document.get("text")
             or ""
         )
+
     else:
+
         metadata = getattr(document, "metadata", {}) or {}
 
         content = (
@@ -88,9 +113,9 @@ def get_document_fields(document):
     return metadata, str(content)
 
 
-# -----------------------------
-# SOURCE EXTRACTION
-# -----------------------------
+# --------------------------------------------------
+# 5. SOURCE EXTRACTION
+# --------------------------------------------------
 
 def extract_sources(documents: list) -> list[SourceResponse]:
     """Convert retrieved documents into API-friendly sources."""
@@ -139,9 +164,9 @@ def extract_sources(documents: list) -> list[SourceResponse]:
     return sources
 
 
-# -----------------------------
-# RESPONSE STATUS HANDLING
-# -----------------------------
+# --------------------------------------------------
+# 6. RESPONSE STATUS HANDLING
+# --------------------------------------------------
 
 def get_response_status(decision: str, verified: bool) -> str:
     """Convert agent decisions into clear API statuses."""
@@ -167,9 +192,9 @@ def get_response_status(decision: str, verified: bool) -> str:
     return decision
 
 
-# -----------------------------
-# CHAT ENDPOINT
-# -----------------------------
+# --------------------------------------------------
+# 7. CHAT ENDPOINT
+# --------------------------------------------------
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
@@ -184,8 +209,11 @@ def chat(request: ChatRequest):
         )
 
     try:
+
         agent = get_agent()
 
+        # Subject and chapter are detected automatically
+        # from retrieved academic document metadata.
         result = agent.invoke(
             {
                 "query": question,
@@ -196,16 +224,22 @@ def chat(request: ChatRequest):
 
         answer = result.get("answer") or ""
         decision = result.get("decision") or "UNKNOWN"
-        answer_supported = result.get("answer_supported", False)
+
+        answer_supported = result.get(
+            "answer_supported",
+            False,
+        )
 
         verified = (
             decision == "ANSWER_VERIFIED"
             and answer_supported is True
         )
 
-        status = get_response_status(decision, verified)
+        status = get_response_status(
+            decision,
+            verified,
+        )
 
-        # Success means a verified academic answer was produced.
         success = verified
 
         if not answer:
@@ -214,17 +248,62 @@ def chat(request: ChatRequest):
                 "from the available academic material."
             )
 
+        # Extract academic sources.
         documents = result.get("relevant_documents") or []
 
         sources = extract_sources(documents)
 
+        # --------------------------------------------------
+        # VISUAL RESPONSE
+        # --------------------------------------------------
+
+        visuals = []
+
+        # Images are returned only if:
+        # 1. The student explicitly requested a visual.
+        # 2. The generated academic answer was verified.
+        if (
+            verified
+            and result.get("visual_required", False)
+        ):
+
+            for visual in result.get("visuals", []):
+
+                image_id = visual.get("image_id")
+
+                if not image_id:
+                    continue
+
+                visuals.append(
+                    VisualResponse(
+                        image_id=image_id,
+                        image_url=f"/api/visuals/{image_id}",
+                        source=visual.get("source", ""),
+                        page=visual.get("page"),
+                        subject=visual.get("subject", ""),
+                        width=visual.get("width"),
+                        height=visual.get("height"),
+                    )
+                )
+
         logger.info(
-            "Chat result: decision=%s, success=%s, verified=%s, sources=%s",
+            "Chat result: decision=%s, success=%s, "
+            "verified=%s, visual_required=%s, "
+            "visuals=%s, detected_subjects=%s, "
+            "detected_chapters=%s, sources=%s",
             decision,
             success,
             verified,
+            result.get("visual_required", False),
+            len(visuals),
+            result.get("detected_subjects", []),
+            result.get("detected_chapters", []),
             len(sources),
         )
+
+        # --------------------------------------------------
+        # FINAL API RESPONSE
+        # --------------------------------------------------
 
         return ChatResponse(
             success=success,
@@ -237,13 +316,17 @@ def chat(request: ChatRequest):
                 result.get("verification_reason") or ""
             ),
             sources=sources,
+            visuals=visuals,
         )
 
     except HTTPException:
         raise
 
     except Exception:
-        logger.exception("VidyaSathi agent execution failed.")
+
+        logger.exception(
+            "VidyaSathi agent execution failed."
+        )
 
         raise HTTPException(
             status_code=500,
@@ -252,3 +335,61 @@ def chat(request: ChatRequest):
                 "this question. Please try again."
             ),
         )
+
+
+# --------------------------------------------------
+# 8. SERVE EXTRACTED PDF IMAGES
+# --------------------------------------------------
+
+@router.get("/visuals/{image_id}")
+def get_visual(image_id: str):
+    """Serve an extracted PDF image using its manifest ID."""
+
+    manifest = load_image_manifest()
+
+    record = next(
+        (
+            item
+            for item in manifest
+            if item.get("image_id") == image_id
+        ),
+        None,
+    )
+
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Visual not found.",
+        )
+
+    image_path = resolve_image_path(
+        record.get("image_path", "")
+    )
+
+    if image_path is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Visual image file not found.",
+        )
+
+    extension = image_path.suffix.lower()
+
+    media_types = {
+        ".jpeg": "image/jpeg",
+        ".jpg": "image/jpeg",
+        ".png": "image/png",
+    }
+
+    media_type = media_types.get(extension)
+
+    if media_type is None:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported image format.",
+        )
+
+    return FileResponse(
+        path=str(image_path),
+        media_type=media_type,
+        filename=image_path.name,
+    )
