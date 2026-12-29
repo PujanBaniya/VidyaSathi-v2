@@ -1,5 +1,6 @@
 
 import uuid
+import json
 
 from backend.app.database.connection import get_connection
 
@@ -33,8 +34,14 @@ def get_student(student_id):
     return dict(row) if row else None
 
 
-def save_chat_turn(student_id, conversation_id, question, answer):
-    """Save a student question and its assistant response atomically."""
+def save_chat_turn(
+    student_id,
+    conversation_id,
+    question,
+    answer,
+    visuals=None,
+):
+    """Save question, answer and associated visual metadata atomically."""
 
     question = question.strip()
     answer = answer.strip()
@@ -44,6 +51,14 @@ def save_chat_turn(student_id, conversation_id, question, answer):
 
     if not answer:
         raise ValueError("Assistant answer cannot be empty.")
+
+    # Convert visuals into JSON-safe data.
+    visuals = visuals or []
+
+    visuals_json = json.dumps(
+        visuals,
+        ensure_ascii=False
+    )
 
     with get_connection() as connection:
 
@@ -60,7 +75,7 @@ def save_chat_turn(student_id, conversation_id, question, answer):
         if student is None:
             raise ValueError("Student not found.")
 
-        # Reuse an existing conversation or create a new one.
+        # Validate existing conversation or create a new one.
         if conversation_id:
 
             conversation = connection.execute(
@@ -103,24 +118,30 @@ def save_chat_turn(student_id, conversation_id, question, answer):
             INSERT INTO messages (
                 conversation_id,
                 role,
-                content
+                content,
+                visuals
             )
-            VALUES (?, 'user', ?)
+            VALUES (?, 'user', ?, '[]')
             """,
             (conversation_id, question),
         )
 
-        # Save assistant's answer.
+        # Save assistant's answer and its figures.
         connection.execute(
             """
             INSERT INTO messages (
                 conversation_id,
                 role,
-                content
+                content,
+                visuals
             )
-            VALUES (?, 'assistant', ?)
+            VALUES (?, 'assistant', ?, ?)
             """,
-            (conversation_id, answer),
+            (
+                conversation_id,
+                answer,
+                visuals_json,
+            ),
         )
 
         # Update conversation activity.
@@ -189,6 +210,7 @@ def get_conversation_messages(student_id, conversation_id):
                 message_id,
                 role,
                 content,
+                visuals,
                 created_at
             FROM messages
             WHERE conversation_id = ?
@@ -197,9 +219,24 @@ def get_conversation_messages(student_id, conversation_id):
             (conversation_id,),
         ).fetchall()
 
+    restored_messages = []
+
+    for message in messages:
+        message_data = dict(message)
+
+        # Decode stored JSON into a normal Python list.
+        try:
+            message_data["visuals"] = json.loads(
+                message_data.get("visuals") or "[]"
+            )
+        except (json.JSONDecodeError, TypeError):
+            message_data["visuals"] = []
+
+        restored_messages.append(message_data)
+
     return {
         "conversation": dict(conversation),
-        "messages": [dict(message) for message in messages],
+        "messages": restored_messages,
     }
 
 

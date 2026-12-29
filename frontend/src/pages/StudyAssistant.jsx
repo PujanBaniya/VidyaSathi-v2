@@ -133,7 +133,7 @@ function StudyAssistant() {
       role: message.role,
       text: message.content || "",
       sources: [],
-      visuals: [],
+      visuals: message.visuals || [],
     }));
 
     return restoredMessages;

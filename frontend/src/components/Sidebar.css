@@ -1,4 +1,4 @@
-/* .chat-history-sidebar {
+.chat-history-sidebar {
   margin-top: 25px;
   padding-top: 15px;
   border-top: 1px solid rgba(128, 128, 128, 0.2);
@@ -77,4 +77,4 @@
 .chat-toolbar button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-} */
+}

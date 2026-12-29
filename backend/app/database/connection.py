@@ -27,7 +27,7 @@ def get_connection():
 
 
 def init_db():
-    """Create the chat history database and required tables."""
+    """Create tables and safely migrate existing chat history."""
 
     with get_connection() as connection:
 
@@ -64,6 +64,24 @@ def init_db():
                     ON DELETE CASCADE
             )
         """)
+
+        # Check whether the visuals column already exists.
+        columns = connection.execute(
+            "PRAGMA table_info(messages)"
+        ).fetchall()
+
+        column_names = {
+            column["name"] for column in columns
+        }
+
+        # Migrate existing databases without deleting messages.
+        if "visuals" not in column_names:
+            connection.execute("""
+                ALTER TABLE messages
+                ADD COLUMN visuals TEXT NOT NULL DEFAULT '[]'
+            """)
+
+            print("Database migration: added visuals column.")
 
         connection.execute("""
             CREATE INDEX IF NOT EXISTS

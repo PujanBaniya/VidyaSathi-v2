@@ -349,6 +349,10 @@ def chat(request: ChatRequest):
                 conversation_id=request.conversation_id,
                 question=question,
                 answer=answer,
+                visuals=[
+                    visual.model_dump()
+                    for visual in visuals
+                ],
             )
 
         except ValueError as error:
