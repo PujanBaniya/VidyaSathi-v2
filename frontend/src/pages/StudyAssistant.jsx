@@ -9,8 +9,7 @@ const CONVERSATION_STORAGE_KEY = "vidyasathi_conversation_id";
 
 const API_BASE_URL = "";
 
-// Shared promise prevents duplicate student creation
-// during React StrictMode development remounts.
+// Prevent duplicate student creation during React StrictMode remounts.
 let studentInitializationPromise = null;
 
 function getErrorMessage(data) {
@@ -73,6 +72,24 @@ async function ensureStudent() {
   return studentInitializationPromise;
 }
 
+// Remove Markdown formatting before text-to-speech.
+function cleanTextForSpeech(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " Code block omitted. ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/#{1,6}\s/g, "")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/^\s*[-*+]\s/gm, "")
+    .replace(/^\s*\d+\.\s/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/^\s*[-:]{3,}\s*$/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function StudyAssistant() {
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
@@ -86,7 +103,15 @@ function StudyAssistant() {
   const [isInitializing, setIsInitializing] = useState(true);
   const [initializationError, setInitializationError] = useState("");
 
+  // Voice states.
+  const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
+  const [voiceError, setVoiceError] = useState("");
+
   const messagesEndRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const utteranceRef = useRef(null);
 
   const welcomeMessage = {
     role: "assistant",
@@ -137,6 +162,179 @@ function StudyAssistant() {
     }));
 
     return restoredMessages;
+  }
+
+  // Stop speech recognition.
+  function stopListening() {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch (error) {
+        console.debug("Recognition already stopped.", error);
+      }
+    }
+
+    setIsListening(false);
+  }
+
+  // Stop text-to-speech.
+  function stopSpeaking() {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    utteranceRef.current = null;
+    setIsSpeaking(false);
+  }
+
+  // Start speech recognition and convert spoken question into text.
+  function handleVoiceInput() {
+    const SpeechRecognition =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setVoiceError(
+        "Speech recognition is not supported in this browser. Please use Chrome or Edge."
+      );
+      return;
+    }
+
+    if (isListening) {
+      stopListening();
+      return;
+    }
+
+    if (isLoading || isInitializing || !studentId) {
+      return;
+    }
+
+    setVoiceError("");
+
+    // Stop previous recognition instance if present.
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch (error) {
+        console.debug("Previous recognition stopped.", error);
+      }
+    }
+
+    const recognition = new SpeechRecognition();
+
+    recognition.lang = "en-US";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      setIsListening(true);
+      setVoiceError("");
+    };
+
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results)
+        .filter((result) => result.isFinal)
+        .map((result) => result[0].transcript)
+        .join(" ")
+        .trim();
+
+      if (transcript) {
+        setQuestion((previous) =>
+          previous.trim()
+            ? `${previous.trim()} ${transcript}`
+            : transcript
+        );
+      }
+    };
+
+    recognition.onerror = (event) => {
+      console.error("Speech recognition error:", event.error);
+
+      if (event.error === "not-allowed") {
+        setVoiceError(
+          "Microphone permission denied. Please allow microphone access in your browser."
+        );
+      } else if (event.error === "no-speech") {
+        setVoiceError(
+          "No speech detected. Please try speaking again."
+        );
+      } else if (
+        event.error !== "aborted" &&
+        event.error !== "audio-capture"
+      ) {
+        setVoiceError(
+          "Voice recognition failed. Please try again."
+        );
+      } else if (event.error === "audio-capture") {
+        setVoiceError(
+          "No microphone was detected. Please check your microphone."
+        );
+      }
+
+      setIsListening(false);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognitionRef.current = recognition;
+
+    try {
+      recognition.start();
+    } catch (error) {
+      console.error("Could not start microphone:", error);
+      setIsListening(false);
+      setVoiceError(
+        "Could not start microphone. Please try again."
+      );
+    }
+  }
+
+  // Read an answer aloud.
+  function speakAnswer(text) {
+    if (!("speechSynthesis" in window)) {
+      setVoiceError(
+        "Text-to-speech is not supported in this browser."
+      );
+      return;
+    }
+
+    const cleanText = cleanTextForSpeech(text);
+
+    if (!cleanText) return;
+
+    setVoiceError("");
+
+    // Cancel previous speech before starting another answer.
+    window.speechSynthesis.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+
+    utterance.lang = "en-US";
+    utterance.rate = 0.95;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+
+    utterance.onstart = () => {
+      setIsSpeaking(true);
+    };
+
+    utterance.onend = () => {
+      setIsSpeaking(false);
+      utteranceRef.current = null;
+    };
+
+    utterance.onerror = (event) => {
+      console.error("Text-to-speech error:", event.error);
+      setIsSpeaking(false);
+      utteranceRef.current = null;
+    };
+
+    utteranceRef.current = utterance;
+
+    window.speechSynthesis.speak(utterance);
   }
 
   // Initialize student and restore previous conversation.
@@ -218,6 +416,9 @@ function StudyAssistant() {
 
       if (!selectedId || !studentId) return;
 
+      stopSpeaking();
+      stopListening();
+
       try {
         setIsLoading(true);
         setInitializationError("");
@@ -270,6 +471,9 @@ function StudyAssistant() {
       const deletedId = event.detail?.conversationId;
 
       if (deletedId && deletedId === conversationId) {
+        stopSpeaking();
+        stopListening();
+
         selectConversationId(null);
         setMessages([welcomeMessage]);
         setInitializationError("");
@@ -289,12 +493,33 @@ function StudyAssistant() {
     };
   }, [conversationId]);
 
+  // Stop browser speech when the component is unmounted.
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch (error) {
+          console.debug("Recognition cleanup:", error);
+        }
+      }
+
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
   // Start a fresh conversation without deleting old history.
   function handleNewChat() {
+    stopSpeaking();
+    stopListening();
+
     selectConversationId(null);
     setMessages([welcomeMessage]);
     setQuestion("");
     setInitializationError("");
+    setVoiceError("");
   }
 
   // Send student question to Agentic RAG backend.
@@ -312,6 +537,9 @@ function StudyAssistant() {
       return;
     }
 
+    stopListening();
+    stopSpeaking();
+
     setMessages((previous) => [
       ...previous,
       {
@@ -325,6 +553,7 @@ function StudyAssistant() {
     setQuestion("");
     setIsLoading(true);
     setInitializationError("");
+    setVoiceError("");
 
     try {
       const data = await apiRequest("/api/chat", {
@@ -348,17 +577,24 @@ function StudyAssistant() {
       // Save the returned conversation ID.
       selectConversationId(data.conversation_id);
 
+      const answer = data.answer || "No answer returned.";
+
       // Display the generated answer.
       setMessages((previous) => [
         ...previous,
         {
           role: "assistant",
-          text: data.answer || "No answer returned.",
+          text: answer,
           status: data.status,
           sources: data.sources || [],
           visuals: data.visuals || [],
         },
       ]);
+
+      // Automatically read the answer aloud when voice is enabled.
+      if (voiceOutputEnabled && data.answer) {
+        speakAnswer(data.answer);
+      }
 
       // Refresh conversation history.
       await loadConversationList(studentId);
@@ -406,7 +642,7 @@ function StudyAssistant() {
       <section className="chat-container">
         {/* Chat toolbar */}
         <div className="chat-toolbar">
-          <div>
+          <div className="chat-toolbar-info">
             <strong>Study Conversation</strong>
 
             <p>
@@ -414,13 +650,45 @@ function StudyAssistant() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleNewChat}
-            disabled={isLoading || isInitializing}
-          >
-            + New Chat
-          </button>
+          <div className="chat-toolbar-actions">
+            <button
+              type="button"
+              onClick={handleNewChat}
+              disabled={isLoading || isInitializing}
+              className="new-chat-button"
+            >
+              + New Chat
+            </button>
+
+            <button
+              type="button"
+              className={`voice-toggle ${
+                voiceOutputEnabled ? "enabled" : ""
+              }`}
+              onClick={() => {
+                if (voiceOutputEnabled) {
+                  stopSpeaking();
+                }
+
+                setVoiceOutputEnabled((previous) => !previous);
+              }}
+              title="Enable or disable automatic voice answers"
+            >
+              {voiceOutputEnabled
+                ? "🔊 Voice ON"
+                : "🔇 Voice OFF"}
+            </button>
+
+            {isSpeaking && (
+              <button
+                type="button"
+                className="voice-stop"
+                onClick={stopSpeaking}
+              >
+                ⏹ Stop
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Chat messages */}
@@ -453,6 +721,21 @@ function StudyAssistant() {
                   {message.text}
                 </ReactMarkdown>
               </div>
+
+              {/* Replay assistant answer */}
+              {message.role === "assistant" &&
+                message.text &&
+                !message.text.startsWith("Error:") && (
+                  <div className="message-voice-controls">
+                    <button
+                      type="button"
+                      onClick={() => speakAnswer(message.text)}
+                      title="Read this answer aloud"
+                    >
+                      🔊 Listen
+                    </button>
+                  </div>
+                )}
 
               {/* Academic sources */}
               {message.role === "assistant" &&
@@ -536,6 +819,13 @@ function StudyAssistant() {
           <div ref={messagesEndRef} />
         </div>
 
+        {/* Voice error */}
+        {voiceError && (
+          <p className="voice-error" role="alert">
+            {voiceError}
+          </p>
+        )}
+
         {/* Question input */}
         <form
           className="chat-input-area"
@@ -545,7 +835,11 @@ function StudyAssistant() {
             type="text"
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
-            placeholder="Ask an engineering question..."
+            placeholder={
+              isListening
+                ? "Listening... Speak your question"
+                : "Ask an engineering question or use the microphone..."
+            }
             aria-label="Your question"
             disabled={
               isLoading ||
@@ -553,6 +847,31 @@ function StudyAssistant() {
               !studentId
             }
           />
+
+          <button
+            type="button"
+            className={`mic-button ${
+              isListening ? "listening" : ""
+            }`}
+            onClick={handleVoiceInput}
+            disabled={
+              isLoading ||
+              isInitializing ||
+              !studentId
+            }
+            title={
+              isListening
+                ? "Stop recording"
+                : "Ask using voice"
+            }
+            aria-label={
+              isListening
+                ? "Stop voice recording"
+                : "Start voice recording"
+            }
+          >
+            {isListening ? "⏹" : "🎤"}
+          </button>
 
           <button
             type="submit"
@@ -566,6 +885,18 @@ function StudyAssistant() {
             {isLoading ? "Sending..." : "Send ↑"}
           </button>
         </form>
+
+        {isListening && (
+          <p className="voice-status">
+            🎤 Listening... Speak your question.
+          </p>
+        )}
+
+        {isSpeaking && (
+          <p className="voice-speaking-status">
+            🔊 VidyaSathi is speaking...
+          </p>
+        )}
 
         <p className="chat-disclaimer">
           Powered by VidyaSathi Agentic RAG.

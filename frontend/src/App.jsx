@@ -13,37 +13,51 @@ import { Routes, Route } from "react-router-dom";
 function App() {
   const features = [
     {
+      id: "AI Study Assistant",
+      icon: "🤖",
+      title: "AI Study Assistant",
+      description: "Organize your study sessions and revision.",
+      color: "purple",
+      linkText: "Plan your study",
+      link: "/study-assistant",
+    },
+    {
       id: "papers",
       icon: "📚",
       title: "Past Questions",
       description: "Practice IOE questions and prepare for your exams.",
       color: "purple",
       linkText: "Explore questions",
+      link: "https://digitalnce.com/ioe_questions/?p=question",
     },
     {
-      id: "viva",
-      icon: "🎤",
-      title: "AI Viva Practice",
+      id: "Quiz Practice",
+      icon: "🎯",
+      title: "Quiz Practice",
       description: "Test your knowledge with interactive viva questions.",
       color: "orange",
       linkText: "Practice viva",
+      link: "/quiz-practice",
+
     },
     {
       id: "progress",
       icon: "📈",
-      title: "My Progress",
+      title: "Student Progress",
       description: "Track your learning and identify topics to improve.",
       color: "green",
       linkText: "View progress",
+      link: "/dashboard",
     },
-    {
-      id: "study-plan",
-      icon: "📅",
-      title: "Study Planner",
-      description: "Organize your study sessions and revision.",
-      color: "purple",
-      linkText: "Plan your study",
-    },
+    // {
+    //   id: "study-plan",
+    //   icon: "📅",
+    //   title: "Study Planner",
+    //   description: "Organize your study sessions and revision.",
+    //   color: "purple",
+    //   linkText: "Plan your study",
+    //   link: "/study-planner",
+    // },
   ];
 
   return (
@@ -98,12 +112,12 @@ function App() {
                     {features.map((feature) => (
                       <FeatureCard
                         key={feature.id}
-                        id={feature.id}
                         icon={feature.icon}
                         title={feature.title}
                         description={feature.description}
                         color={feature.color}
                         linkText={feature.linkText}
+                        to={feature.link}
                       />
                     ))}
                   </div>

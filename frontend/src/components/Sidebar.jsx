@@ -536,7 +536,7 @@ function Sidebar() {
 
         {/* Past Questions section on Home page */}
         <NavLink
-          to="/#papers"
+          to="https://digitalnce.com/ioe_questions/?p=question"
           className={() =>
             `nav-link ${
               location.pathname === "/" &&
@@ -567,11 +567,11 @@ function Sidebar() {
             `nav-link ${isActive ? "active" : ""}`
           }
         >
-          📊 Student Dashboard
+          📈 Student Progress
         </NavLink>
 
         {/* Progress section on Student Dashboard */}
-        <NavLink
+        {/* <NavLink
           to="/dashboard#progress"
           className={() =>
             `nav-link ${
@@ -583,7 +583,7 @@ function Sidebar() {
           }
         >
           📈 My Progress
-        </NavLink>
+        </NavLink> */}
       </nav>
 
       {/* Saved conversation history */}
